@@ -1,0 +1,26 @@
+services:
+  finance-mcp:
+    build: .
+    container_name: celion-finance-mcp
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/app/data
+      - ./generated:/app/generated
+      - ./templates:/app/templates
+    command: ["python", "-m", "app.mcp_server", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8765"]
+
+  finance-bot:
+    build: .
+    container_name: celion-finance-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./generated:/app/generated
+      - ./templates:/app/templates
+    command: ["python", "-m", "app.main"]

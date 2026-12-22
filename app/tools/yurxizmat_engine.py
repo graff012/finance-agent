@@ -159,11 +159,25 @@ def _parse_form_from_html(html: str, doc_id: int, lang: YurxizmatLang) -> dict[s
                 for opt in inp.select("option"):
                     options.append({"value": opt.get("value", ""), "label": opt.get_text(strip=True)})
 
+            # Extract surrounding words from preview (.structure-{fid}) so the agent avoids
+            # duplicating hardcoded words like "месяцев", "г.", "№", or "сумов".
+            surrounding = ""
+            preview_span = soup.select_one(f".structure-{fid}")
+            if preview_span and preview_span.parent:
+                parent_txt = re.sub(r"\s+", " ", preview_span.parent.get_text(" ", strip=True))
+                span_txt = re.sub(r"\s+", " ", preview_span.get_text(" ", strip=True))
+                pos = parent_txt.find(span_txt)
+                if pos != -1:
+                    before = parent_txt[max(0, pos - 35) : pos].strip()
+                    after = parent_txt[pos + len(span_txt) : pos + len(span_txt) + 35].strip()
+                    surrounding = f"...{before} [FIELD] {after}..."
+
             field_obj = {
                 "field_id": fid,
                 "section": sec_title,
                 "label": lbl.get_text(" ", strip=True) if lbl else f"Field {fid}",
                 "hint": hint_el.get_text(" ", strip=True) if hint_el else "",
+                "surrounding_text": surrounding,
                 "kind": kind,  # input | date | stir | phone | select | textarea
                 "required": req,
                 "parent_id": parent_id,

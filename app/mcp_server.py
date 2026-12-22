@@ -22,6 +22,7 @@ from decimal import Decimal
 from typing import Any, Literal, Optional
 
 from mcp.server.mcpserver import MCPServer
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 
@@ -78,6 +79,31 @@ async def _ensure_db() -> Database:
     return _db
 
 
+def _attach_public_urls(res: dict[str, Any]) -> dict[str, Any]:
+    """When MCP_PUBLIC_BASE_URL is configured, include clickable HTTPS download links for ERP users."""
+    base = get_settings().mcp_public_base_url.rstrip("/")
+    if not base:
+        return res
+    from pathlib import Path
+
+    if res.get("docx_path"):
+        res["docx_download_url"] = f"{base}/files/{Path(res['docx_path']).name}"
+    if res.get("pdf_path"):
+        res["pdf_download_url"] = f"{base}/files/{Path(res['pdf_path']).name}"
+    return res
+
+
+class _BearerAuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        token = get_settings().mcp_auth_token
+        if token and request.url.path != "/health":
+            auth = request.headers.get("authorization", "")
+            query_tok = request.query_params.get("token", "")
+            if auth != f"Bearer {token}" and query_tok != token:
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        return await call_next(request)
+
+
 # ---------------------------------------------------------------------------
 # 1. LIVE YURXIZMAT.UZ OFFICIAL CONTRACT TOOLS
 # ---------------------------------------------------------------------------
@@ -132,7 +158,7 @@ async def yurxizmat_generate_document(
             metadata={"source": "yurxizmat.uz", "url": res["url"]},
         )
         res["document_id"] = doc_rec["id"]
-    return res
+    return _attach_public_urls(res)
 
 
 # ---------------------------------------------------------------------------
@@ -242,13 +268,15 @@ async def generate_celion_contract(
             portal_url=deadline["portal_url"],
             related_doc_id=doc_rec["id"],
         )
-    return {
-        "ok": True,
-        "document_id": doc_rec["id"],
-        **rendered,
-        "compliance_deadline": deadline,
-        "uzs_conversion_note": uzs_note,
-    }
+    return _attach_public_urls(
+        {
+            "ok": True,
+            "document_id": doc_rec["id"],
+            **rendered,
+            "compliance_deadline": deadline,
+            "uzs_conversion_note": uzs_note,
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -444,6 +472,8 @@ def main() -> None:
         import uvicorn
 
         app = mcp.streamable_http_app() if args.transport == "streamable-http" else mcp.sse_app()
+        if get_settings().mcp_auth_token:
+            app.add_middleware(_BearerAuthMiddleware)
         uvicorn.run(app, host=args.host, port=args.port)
 
 

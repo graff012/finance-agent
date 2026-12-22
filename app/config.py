@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     erp_base_url: str = Field(default="https://erp.celion.io", alias="ERP_BASE_URL")
     erp_api_token: str = Field(default="", alias="ERP_API_TOKEN")
 
+    # Remote MCP HTTP server settings (optional)
+    mcp_auth_token: str = Field(default="", alias="MCP_AUTH_TOKEN")
+    mcp_public_base_url: str = Field(default="", alias="MCP_PUBLIC_BASE_URL")
+
     # Scheduler / Storage
     timezone: str = Field(default="Asia/Tashkent", alias="TIMEZONE")
     daily_pulse_hour: int = Field(default=9, alias="DAILY_PULSE_HOUR")
