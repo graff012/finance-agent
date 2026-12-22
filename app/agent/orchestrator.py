@@ -550,20 +550,31 @@ class FinanceLegalAgent:
                         tax_mode = "IT_PARK_EXEMPT"
 
                 ctx = dict(args)
+                uzs_conversion_note = None
                 if args.get("amount"):
                     ccy = str(args.get("currency", "USD")).upper()
+                    amt = Decimal(str(args["amount"]))
                     cbu_rate = None
                     if ccy != "UZS":
                         try:
                             cbu_rate = (await get_cbu_rate(ccy)).unit_rate
                         except Exception:
                             cbu_rate = None
+
+                    # Uzbekistan Labor Code Art. 256: resident employee salaries MUST be stated in UZS!
+                    if tpl_id.startswith(("employment", "firing")) and ccy != "UZS" and cbu_rate:
+                        uzs_amt = (amt * cbu_rate).quantize(Decimal("0.01"))
+                        uzs_conversion_note = f"Converted {amt} {ccy} -> {uzs_amt:,.2f} UZS at official CBU rate ({cbu_rate} UZS/{ccy}) per Uzbekistan Labor Code Art. 256."
+                        amt = uzs_amt
+                        ccy = "UZS"
+                        ctx["currency"] = "UZS"
+
                     pricing = calculate_contract_pricing(
-                        amount=args["amount"],
+                        amount=amt,
                         tax_mode=tax_mode,
                         currency=ccy,
                         milestones_pct=args.get("milestones_pct"),
-                        cbu_rate_uzs=cbu_rate,
+                        cbu_rate_uzs=cbu_rate if ccy != "UZS" else None,
                     )
                     ctx.update(pricing)
                     ctx["milestones_text"] = "; ".join(
@@ -643,6 +654,7 @@ class FinanceLegalAgent:
                     "docx_attached": True,
                     "pdf_attached": bool(rendered.get("pdf_path")),
                     "compliance_deadline": deadline,
+                    "uzs_conversion_note": uzs_conversion_note,
                 }
 
             if fn_name == "create_project":

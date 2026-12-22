@@ -125,10 +125,18 @@ async def render_contract_documents(
     }
     for k, v in context.items():
         if v is not None and v != "":
-            full_ctx[k] = v
+            # Normalize ISO dates (YYYY-MM-DD) -> Uzbek legal DD.MM.YYYY
+            if k in ("start_date", "termination_date", "contract_date") and isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v.strip()):
+                yyyy, mm, dd = v.strip().split("-")
+                full_ctx[k] = f"{dd}.{mm}.{yyyy}"
+            else:
+                full_ctx[k] = v
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    label = _safe_slug(str(full_ctx.get("project_name") or full_ctx.get("employee_name") or template_id))
+    if template_id.startswith(("employment", "firing")):
+        label = _safe_slug(str(context.get("employee_name") or full_ctx.get("employee_name") or template_id))
+    else:
+        label = _safe_slug(str(context.get("project_name") or context.get("client_name") or template_id))
     base_name = f"{template_id}_{label}_{stamp}"
     docx_path = out_dir / f"{base_name}.docx"
 
