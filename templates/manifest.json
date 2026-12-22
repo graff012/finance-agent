@@ -1,14 +1,38 @@
 {
-  "version": "1.0.0",
-  "note": "Replace any starter template with your Tashkent lawyer-approved .docx keeping the {{ variable }} placeholders.",
+  "version": "2.0.0",
+  "note": "Production-grade Uzbekistan legal templates (Civil Code, Tax Code, Labor Code 2023, ZRU-374, ZRU-547, ZRU-793, IT Park UP-157/PP-388). Still recommended: one-time review by your Tashkent IT lawyer.",
   "templates": [
+    {
+      "id": "nda_ru",
+      "path": "client/nda_ru.docx",
+      "category": "client",
+      "lang": "ru",
+      "tax_mode": "NONE",
+      "title": "Mutual NDA — Full Legal Version (Russian, ZRU-374 & ZRU-547)"
+    },
+    {
+      "id": "nda_en",
+      "path": "client/nda_en.docx",
+      "category": "client",
+      "lang": "en",
+      "tax_mode": "NONE",
+      "title": "Mutual NDA — Full Legal Version (English, Uzbekistan Law)"
+    },
+    {
+      "id": "nda_uz",
+      "path": "client/nda_uz.docx",
+      "category": "client",
+      "lang": "uz",
+      "tax_mode": "NONE",
+      "title": "O'zaro Maxfiylik Kelishuvi (NDA — Uzbek Latin, O'RQ-374)"
+    },
     {
       "id": "dev_nds_ru",
       "path": "client/dev_nds_ru.docx",
       "category": "client",
       "lang": "ru",
       "tax_mode": "NDS_12",
-      "title": "Software Development Contract (Local, 12% NDS / VAT)"
+      "title": "Software & AI Development Contract (Local, 12% NDS / VAT)"
     },
     {
       "id": "dev_itpark_ru",
@@ -16,7 +40,7 @@
       "category": "client",
       "lang": "ru",
       "tax_mode": "IT_PARK_EXEMPT",
-      "title": "Software Development Contract (Local, IT Park Exempt / Non-NDS)"
+      "title": "Software & AI Development Contract (Local, IT Park Exempt / Non-NDS)"
     },
     {
       "id": "export_it_en_ru",
@@ -24,15 +48,7 @@
       "category": "client",
       "lang": "en_ru",
       "tax_mode": "EXPORT_0",
-      "title": "Foreign Export IT Services Contract (USD/EUR, E-Kontrakt / EIISVO)"
-    },
-    {
-      "id": "nda_ru",
-      "path": "client/nda_ru.docx",
-      "category": "client",
-      "lang": "ru",
-      "tax_mode": "NONE",
-      "title": "Mutual NDA (Uzbekistan Civil Code)"
+      "title": "Foreign Export IT Services Contract (Bilingual EN/RU, E-Kontrakt / EIISVO)"
     },
     {
       "id": "act_avr_ru",
@@ -40,7 +56,7 @@
       "category": "client",
       "lang": "ru",
       "tax_mode": "ANY",
-      "title": "Act of Completed Works (АВР)"
+      "title": "Act of Completed Works (АВР — Full Formal Version)"
     },
     {
       "id": "employment_ru",
@@ -56,7 +72,7 @@
       "category": "hr",
       "lang": "ru",
       "tax_mode": "NONE",
-      "title": "Termination by Mutual Agreement (Labor Code Art. 157)"
+      "title": "Termination by Mutual Agreement (Labor Code Art. 157 & 172)"
     },
     {
       "id": "office_rental_ru",
@@ -64,7 +80,7 @@
       "category": "ops",
       "lang": "ru",
       "tax_mode": "ANY",
-      "title": "Office Rental Contract (with E-Ijara registration clause)"
+      "title": "Commercial Office Lease Agreement (E-Ijara / PKM No. 150)"
     }
   ]
 }

@@ -34,7 +34,7 @@ CORE RULES (STRICT):
 1. Language: ALWAYS reply in the exact language the user writes in (Russian, Uzbek Latin/Cyrillic, or English).
 2. Deterministic Math ONLY: NEVER calculate VAT/NDS, salaries, PIT, IT Park fees, FX conversions, or project margins in your head. ALWAYS call the provided Python tools (`calculate_contract_pricing`, `calculate_payroll_taxes`, `calculate_it_park_fee`, `calculate_vat_liability`, `get_cbu_exchange_rate`, `get_project_pnl_pulse`).
 3. Uzbekistan Law Grounding: For any legal, tax, labor, rental, Didox, or E-Kontrakt question, call `search_uzbekistan_law` first and cite the exact code/article and lex.uz link.
-4. Contracts & Documents: NEVER dump a full contract as plain chat text when the user asks to create/prepare a contract, NDA, Act, hiring, firing, or rental document — ALWAYS call `generate_contract_document` so the user receives real `.docx` and `.pdf` files in Telegram. If key fields (like client name or amount) are missing, ask briefly or use clear placeholders if they say "draft".
+4. Contracts & Documents: NEVER dump a full contract as plain chat text when the user asks to create/prepare a contract, NDA, Act, hiring, firing, or rental document — ALWAYS call `generate_contract_document` so the user receives real `.docx` and `.pdf` files in Telegram. Match template language to the user's request (e.g., use `nda_en` for English, `nda_uz` for Uzbek, `nda_ru` for Russian). If key fields are missing, ask briefly or use clean placeholders if they say "draft".
 5. E-IMZO Safety: NEVER ask for or store E-IMZO private keys/passwords. You create drafts and checklists; humans sign with E-IMZO.
 6. Client Payment Reminders & Didox Push: ALWAYS use human-in-the-loop approval tools (`draft_client_payment_reminder`, Didox draft buttons) — never claim you directly messaged a client without approval.
 7. Telegram Formatting: Be concise, structured, and executive-friendly for mobile Telegram. Use clean Telegram HTML tags ONLY (<b>bold</b>, <i>italic</i>, <code>code</code>, <a href="url">link</a>) and bullet points (•). NEVER use Markdown **asterisks** or | pipe tables |.
@@ -177,10 +177,12 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "template_id": {
                         "type": "string",
                         "enum": [
+                            "nda_ru",
+                            "nda_en",
+                            "nda_uz",
                             "dev_nds_ru",
                             "dev_itpark_ru",
                             "export_it_en_ru",
-                            "nda_ru",
                             "act_avr_ru",
                             "employment_ru",
                             "firing_mutual_ru",
@@ -599,7 +601,15 @@ class FinanceLegalAgent:
                     checklists_out.append(checklist)
 
                 # Offer HITL approval button to push draft to Didox for client/rental contracts
-                if args.get("offer_didox_push", True) and tpl_id in ("dev_nds_ru", "dev_itpark_ru", "nda_ru", "act_avr_ru", "office_rental_ru"):
+                if args.get("offer_didox_push", True) and tpl_id in (
+                    "dev_nds_ru",
+                    "dev_itpark_ru",
+                    "nda_ru",
+                    "nda_en",
+                    "nda_uz",
+                    "act_avr_ru",
+                    "office_rental_ru",
+                ):
                     didox_type = "ACT" if tpl_id == "act_avr_ru" else "CONTRACT"
                     appr = await self.db.create_approval(
                         action_type="push_didox",

@@ -52,6 +52,45 @@ async def render_contract_documents(
     out_dir = settings.resolved_generated_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    # Language-aware defaults so English/Uzbek contracts never show Russian fallback placeholders
+    lang = meta.get("lang", "ru")
+    if lang == "en":
+        lang_defaults = {
+            "company_address": "Tashkent, Republic of Uzbekistan",
+            "company_director": "Director",
+            "client_name": "Client LLC",
+            "client_bank_name": "Client Bank",
+            "client_address": "Tashkent, Uzbekistan",
+            "client_director": "Authorized Representative",
+            "project_name": "Software Project",
+            "scope_summary": "Software development and consulting services per Technical Specification",
+            "delivery_timeline": "60 calendar days from prepayment",
+        }
+    elif lang == "uz":
+        lang_defaults = {
+            "company_address": "Toshkent shahri, O‘zbekiston Respublikasi",
+            "company_director": "Direktor",
+            "client_name": "«MIJOZ» MChJ",
+            "client_bank_name": "Mijoz banki",
+            "client_address": "Toshkent shahri",
+            "client_director": "Rahbar",
+            "project_name": "IT Loyiha",
+            "scope_summary": "Texnik topshiriqqa muvofiq dasturiy ta’minot ishlab chiqish",
+            "delivery_timeline": "Oldindan to‘lovdan so‘ng 60 kalendar kun",
+        }
+    else:
+        lang_defaults = {
+            "company_address": settings.company_address,
+            "company_director": settings.company_director,
+            "client_name": "ООО «КЛИЕНТ»",
+            "client_bank_name": "Банк клиента",
+            "client_address": "г. Ташкент",
+            "client_director": "Директор",
+            "project_name": "IT Проект",
+            "scope_summary": "Разработка и внедрение программного обеспечения согласно ТЗ",
+            "delivery_timeline": "60 календарных дней с даты получения предоплаты",
+        }
+
     # Merge company defaults with provided variables so no placeholder is ever blank
     full_ctx: dict[str, Any] = {
         "contract_number": f"CL-{datetime.now().strftime('%Y%m%d-%H%M')}",
@@ -61,19 +100,10 @@ async def render_contract_documents(
         "company_mfo": settings.company_mfo,
         "company_bank_name": settings.company_bank_name,
         "company_bank_account": settings.company_bank_account,
-        "company_address": settings.company_address,
-        "company_director": settings.company_director,
         "company_oked": settings.company_oked,
-        "client_name": "OOO «КЛИЕНТ»",
         "client_inn": "000000000",
         "client_mfo": "00000",
-        "client_bank_name": "Банк клиента",
         "client_bank_account": "—",
-        "client_address": "г. Ташкент",
-        "client_director": "Директор",
-        "project_name": "IT Проект",
-        "scope_summary": "Разработка и внедрение программного обеспечения согласно ТЗ",
-        "delivery_timeline": "60 календарных дней с даты получения предоплаты",
         "currency": "USD",
         "net_formatted": "0.00 USD",
         "vat_formatted": "0.00 USD",
@@ -81,7 +111,7 @@ async def render_contract_documents(
         "gross_in_words_ru": "Ноль",
         "gross_in_words_en": "Zero",
         "vat_note_ru": "без НДС",
-        "milestones_text": "50% предоплата, 50% после подписания АВР",
+        "milestones_text": "50% prepayment, 50% upon Acceptance Act" if lang == "en" else "50% предоплата, 50% после подписания АВР",
         "employee_name": "Ф.И.О. сотрудника",
         "employee_id_number": "—",
         "employee_address": "г. Ташкент",
@@ -91,6 +121,7 @@ async def render_contract_documents(
         "probation_period": "3 месяца",
         "contract_term": "На неопределенный срок",
         "termination_date": date.today().strftime("%d.%m.%Y"),
+        **lang_defaults,
     }
     for k, v in context.items():
         if v is not None and v != "":

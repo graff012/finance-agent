@@ -78,7 +78,7 @@ def test_deadlines_and_templates():
     assert hire is not None and hire["task_type"] == "mehnat_5d_hire"
     fire = compute_document_compliance_deadline("firing_mutual_ru")
     assert fire is not None and fire["task_type"] == "mehnat_3d_fire"
-    assert len(list_templates()) == 8
+    assert len(list_templates()) == 10
 
 
 @pytest.mark.asyncio
@@ -103,6 +103,15 @@ async def test_docx_and_pdf_generation():
     )
     assert Path(out["docx_path"]).exists()
     assert out["pdf_path"] is not None and Path(out["pdf_path"]).exists()
+
+    for nda_tpl in ("nda_en", "nda_ru", "nda_uz"):
+        nda_out = await render_contract_documents(
+            nda_tpl,
+            {"client_name": "Mediapark LLC", "project_name": "Mediapark ERP"},
+            convert_pdf=True,
+        )
+        assert Path(nda_out["docx_path"]).exists()
+        assert nda_out["pdf_path"] is not None and Path(nda_out["pdf_path"]).exists()
 
 
 @pytest.mark.asyncio
