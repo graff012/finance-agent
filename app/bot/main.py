@@ -319,6 +319,8 @@ async def run_bot() -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
     settings = get_settings()
+    if not settings.telegram_bot_token:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN must be set in .env to run the Telegram bot.")
     db = Database()
     await db.init()
 

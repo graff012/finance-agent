@@ -19,8 +19,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Telegram
-    telegram_bot_token: str = Field(..., alias="TELEGRAM_BOT_TOKEN")
+    # Telegram (only required when running the Telegram bot; optional for MCP-only mode)
+    telegram_bot_token: str = Field(default="", alias="TELEGRAM_BOT_TOKEN")
     founder_telegram_ids: str = Field(default="", alias="FOUNDER_TELEGRAM_IDS")
 
     # LLM (OpenAI-compatible gateway)
