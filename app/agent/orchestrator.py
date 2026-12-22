@@ -24,6 +24,7 @@ from app.tools.finance_calc import (
 from app.tools.lex_kb import search_uz_law
 from app.tools.portal_helper import build_portal_checklist
 from app.tools.tax_calendar import compute_document_compliance_deadline, get_upcoming_uz_tax_deadlines
+from app.tools.yurxizmat_engine import generate_yurxizmat_documents, inspect_yurxizmat_form, search_yurxizmat
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,15 @@ CORE RULES (STRICT):
 1. Language: ALWAYS reply in the exact language the user writes in (Russian, Uzbek Latin/Cyrillic, or English).
 2. Deterministic Math ONLY: NEVER calculate VAT/NDS, salaries, PIT, IT Park fees, FX conversions, or project margins in your head. ALWAYS call the provided Python tools (`calculate_contract_pricing`, `calculate_payroll_taxes`, `calculate_it_park_fee`, `calculate_vat_liability`, `get_cbu_exchange_rate`, `get_project_pnl_pulse`).
 3. Uzbekistan Law Grounding: For any legal, tax, labor, rental, Didox, or E-Kontrakt question, call `search_uzbekistan_law` first and cite the exact code/article and lex.uz link.
-4. Contracts & Documents: NEVER dump a full contract as plain chat text when the user asks to create/prepare a contract, NDA, Act, hiring, firing, or rental document — ALWAYS call `generate_contract_document` so the user receives real `.docx` and `.pdf` files in Telegram. Match template language to the user's request (e.g., use `nda_en` for English, `nda_uz` for Uzbek, `nda_ru` for Russian). If key fields are missing, ask briefly or use clean placeholders if they say "draft".
+4. Contracts & Documents (TWO MODES):
+   (a) OFFICIAL YURXIZMAT.UZ MODE (default for standard Uzbekistan legal docs, HR orders/приказы, leases, material liability, loans, debt demands, acts, or whenever user asks for yurxizmat.uz):
+       - Ask/confirm the document language (`ru` Russian, `uz` Uzbek Latin, `oz` Uzbek Cyrillic) if unclear.
+       - Call `yurxizmat_search_contracts(query, lang)` (translate query into the target language!).
+       - Call `yurxizmat_get_form(doc_id, lang)` to inspect EVERY exact form field, radio question, and select option yurxizmat.uz requires.
+       - Auto-fill fields you already know (Celion profile, today's date DD.MM.YYYY, details from conversation). NEVER invent unknown personal/legal fields!
+       - Show a clean numbered list of ONLY the missing required fields & radio/select choices so the user can fill them in.
+       - Once all required fields are provided, call `yurxizmat_generate_document` to download the 100% genuine `.docx` and `.pdf` directly from yurxizmat.uz!
+   (b) CELION IT/AI/EXPORT TEMPLATES (`generate_contract_document`): Use for Software/AI/Odoo Dev contracts (`dev_nds_ru`, `dev_itpark_ru`), Foreign Export contracts (`export_it_en_ru`), and Mutual NDAs (`nda_en`, `nda_ru`, `nda_uz`) which yurxizmat.uz does not carry. NEVER dump a full contract as plain text.
 5. E-IMZO Safety: NEVER ask for or store E-IMZO private keys/passwords. You create drafts and checklists; humans sign with E-IMZO.
 6. Client Payment Reminders & Didox Push: ALWAYS use human-in-the-loop approval tools (`draft_client_payment_reminder`, Didox draft buttons) — never claim you directly messaged a client without approval.
 7. Telegram Formatting: Be concise, structured, and executive-friendly for mobile Telegram. Use clean Telegram HTML tags ONLY (<b>bold</b>, <i>italic</i>, <code>code</code>, <a href="url">link</a>) and bullet points (•). NEVER use Markdown **asterisks** or | pipe tables |.
@@ -304,6 +313,61 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "is_it_park": {"type": "boolean", "default": True},
                     "is_vat_payer": {"type": "boolean", "default": False},
                 },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "yurxizmat_search_contracts",
+            "description": "Search official Ministry of Justice legal documents & contracts live on yurxizmat.uz in Russian (ru), Uzbek Latin (uz), or Uzbek Cyrillic (oz). Always pass the query in the chosen language.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search keywords in the target language (ru/uz/oz), e.g. 'материальной ответственности', 'приеме на работу', 'аренды'"},
+                    "lang": {"type": "string", "enum": ["ru", "uz", "oz"], "default": "ru"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "yurxizmat_get_form",
+            "description": "Fetch the exact live form schema (all sections, required fields, field IDs, hints, dropdown options, radio questions, available languages) for a yurxizmat.uz document ID.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "doc_id": {"type": "integer", "description": "Numeric document ID from yurxizmat_search_contracts"},
+                    "lang": {"type": "string", "enum": ["ru", "uz", "oz"], "default": "ru"},
+                },
+                "required": ["doc_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "yurxizmat_generate_document",
+            "description": "Submit filled field_values to yurxizmat.uz and download the 100% genuine official .docx and .pdf files directly from yurxizmat.uz. If any required fields are missing, returns the exact missing fields list to show the user.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "doc_id": {"type": "integer"},
+                    "lang": {"type": "string", "enum": ["ru", "uz", "oz"], "default": "ru"},
+                    "field_values": {
+                        "type": "object",
+                        "description": "Map of yurxizmat field_id (string, e.g. '2', '3', '6') -> value string",
+                        "additionalProperties": {"type": "string"},
+                    },
+                    "radio_choices": {
+                        "type": "object",
+                        "description": "Optional map of question_id -> selected radio_id",
+                        "additionalProperties": {"type": "string"},
+                    },
+                },
+                "required": ["doc_id", "field_values"],
             },
         },
     },
@@ -711,6 +775,43 @@ class FinanceLegalAgent:
                 )
                 open_tasks = await self.db.list_open_compliance_tasks()
                 return {"uz_tax_calendar": uz_deadlines, "open_compliance_tasks": open_tasks}
+
+            if fn_name == "yurxizmat_search_contracts":
+                return await search_yurxizmat(
+                    query=args["query"],
+                    lang=args.get("lang", "ru"),
+                )
+
+            if fn_name == "yurxizmat_get_form":
+                return await inspect_yurxizmat_form(
+                    doc_id=int(args["doc_id"]),
+                    lang=args.get("lang", "ru"),
+                )
+
+            if fn_name == "yurxizmat_generate_document":
+                res = await generate_yurxizmat_documents(
+                    doc_id=int(args["doc_id"]),
+                    lang=args.get("lang", "ru"),
+                    field_values=args.get("field_values") or {},
+                    radio_choices=args.get("radio_choices"),
+                    formats=("docx", "pdf"),
+                )
+                if res.get("ok"):
+                    doc_record = await self.db.save_document(
+                        doc_type=f"yurxizmat_{res['doc_id']}",
+                        title=res["title"],
+                        docx_path=res.get("docx_path"),
+                        pdf_path=res.get("pdf_path"),
+                        template_id=f"yurxizmat_{res['lang']}_{res['doc_id']}",
+                        metadata={"url": res["url"], "source": "yurxizmat.uz"},
+                        created_by=user_id,
+                    )
+                    if res.get("docx_path"):
+                        files_out.append(res["docx_path"])
+                    if res.get("pdf_path"):
+                        files_out.append(res["pdf_path"])
+                    res["document_id"] = doc_record["id"]
+                return res
 
             if fn_name == "draft_client_payment_reminder":
                 appr = await self.db.create_approval(

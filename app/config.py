@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     didox_user_key: str = Field(default="", alias="DIDOX_USER_KEY")
     didox_company_inn: str = Field(default="", alias="DIDOX_COMPANY_INN")
 
+    # Celion ERP Foundation (https://erp.celion.io)
+    erp_base_url: str = Field(default="https://erp.celion.io", alias="ERP_BASE_URL")
+    erp_api_token: str = Field(default="", alias="ERP_API_TOKEN")
+
     # Scheduler / Storage
     timezone: str = Field(default="Asia/Tashkent", alias="TIMEZONE")
     daily_pulse_hour: int = Field(default=9, alias="DAILY_PULSE_HOUR")

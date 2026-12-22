@@ -140,3 +140,33 @@ async def test_db_project_pnl_and_daily_pulse(tmp_path: Path):
     assert "Olcha AI Bot" in pulse
     assert "20,000.00 USD" in pulse
     assert "7,000.00 USD" in pulse
+
+
+@pytest.mark.asyncio
+async def test_yurxizmat_live_search_form_and_download():
+    from app.tools.yurxizmat_engine import (
+        generate_yurxizmat_documents,
+        inspect_yurxizmat_form,
+        search_yurxizmat,
+    )
+
+    search = await search_yurxizmat("материальной", lang="ru")
+    assert search["ok"] is True
+    assert search["count"] > 0
+
+    form = await inspect_yurxizmat_form(2474, lang="ru")
+    assert form["ok"] is True
+    assert form["total_fields"] >= 8
+
+    # Missing fields should be cleanly reported back to show the user
+    missing = await generate_yurxizmat_documents(2474, lang="ru", field_values={"2": "22.12.2026"})
+    assert missing["ok"] is False
+    assert missing["status"] == "MISSING_REQUIRED_FIELDS"
+    assert missing["missing_count"] > 0
+
+    # Complete fields should download 100% genuine DOCX and PDF from yurxizmat.uz
+    filled = {f["field_id"]: ("22.12.2026" if f["kind"] == "date" else f"Тест {f['field_id']}") for f in form["fields"]}
+    dl = await generate_yurxizmat_documents(2474, lang="ru", field_values=filled, formats=("docx", "pdf"))
+    assert dl["ok"] is True
+    assert dl["docx_path"] and Path(dl["docx_path"]).exists()
+    assert dl["pdf_path"] and Path(dl["pdf_path"]).exists()

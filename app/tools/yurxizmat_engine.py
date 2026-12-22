@@ -1,0 +1,357 @@
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal, Optional
+from urllib.parse import urljoin
+
+import httpx
+from bs4 import BeautifulSoup
+
+from app.config import get_settings
+
+YURXIZMAT_BASE = "https://yurxizmat.uz"
+YurxizmatLang = Literal["ru", "uz", "oz"]
+
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+    "Accept-Language": "ru,uz;q=0.9,en;q=0.8",
+}
+
+
+def _safe_slug(text: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9а-яА-ЯёЁўқғҳЎҚҒҲ_-]+", "_", text).strip("_")
+    return cleaned[:45] or "document"
+
+
+def _normalize_lang(lang: str) -> YurxizmatLang:
+    l = (lang or "ru").lower().strip()
+    if l in ("uz", "uz-latn", "uzbek", "latin"):
+        return "uz"
+    if l in ("oz", "uz-cyrl", "cyrillic", "кирилл", "ўзб"):
+        return "oz"
+    return "ru"
+
+
+async def search_yurxizmat(query: str, lang: str = "ru", limit: int = 10) -> dict[str, Any]:
+    """Search official Ministry of Justice documents on yurxizmat.uz."""
+    norm_lang = _normalize_lang(lang)
+    url = f"{YURXIZMAT_BASE}/{norm_lang}/search"
+
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, headers=_HEADERS) as client:
+        resp = await client.get(url, params={"s[name]": query.strip()})
+        resp.raise_for_status()
+
+    soup = BeautifulSoup(resp.text, "html.parser")
+    results: list[dict[str, Any]] = []
+    seen: set[int] = set()
+
+    for a in soup.select(f'a[href*="/{norm_lang}/document/"]'):
+        href = a.get("href", "")
+        m = re.search(rf"/{norm_lang}/document/(\d+)$", href)
+        if not m:
+            continue
+        doc_id = int(m.group(1))
+        if doc_id in seen:
+            continue
+        title = re.sub(r"\s+", " ", a.get_text(" ", strip=True)).strip()
+        if len(title) < 4:
+            continue
+        seen.add(doc_id)
+        results.append(
+            {
+                "doc_id": doc_id,
+                "lang": norm_lang,
+                "title": title,
+                "url": f"{YURXIZMAT_BASE}/{norm_lang}/document/{doc_id}",
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    return {
+        "ok": True,
+        "query": query,
+        "lang": norm_lang,
+        "count": len(results),
+        "results": results,
+    }
+
+
+def _parse_form_from_html(html: str, doc_id: int, lang: YurxizmatLang) -> dict[str, Any]:
+    soup = BeautifulSoup(html, "html.parser")
+
+    # Document title
+    h1 = soup.select_one("h1")
+    raw_title = h1.get_text(" ", strip=True) if h1 else f"Document {doc_id}"
+    title = re.split(r"Категория документа|Hujjat toifasi|Ҳужжат тоифаси", raw_title)[0].strip()
+
+    # Available languages on this document
+    avail_langs: list[str] = [lang]
+    for code in ("ru", "uz", "oz"):
+        if code not in avail_langs and soup.select_one(f'a[href="/{code}/document/{doc_id}"]'):
+            avail_langs.append(code)
+
+    csrf_meta = soup.select_one('meta[name="csrf-token"]')
+    csrf_token = csrf_meta.get("content", "") if csrf_meta else ""
+
+    sections: list[dict[str, Any]] = []
+    all_fields: list[dict[str, Any]] = []
+    radio_questions: list[dict[str, Any]] = []
+
+    for tab in soup.select(".document-tab"):
+        tid = tab.get("id", "")
+        sec_id = tid.replace("tab-", "")
+        nav = soup.select_one(f"#navigation-{sec_id}")
+        sec_title = nav.get_text(" ", strip=True) if nav else f"Section {sec_id}"
+        # Strip trailing count badge if present
+        sec_title = re.sub(r"\s+\d+(?:/\d+)?$", "", sec_title).strip()
+
+        sec_fields: list[dict[str, Any]] = []
+        for li in tab.select("li"):
+            li_classes = li.get("class", [])
+            parent_match = next((c for c in li_classes if c.startswith("element-parent-")), "element-parent-0")
+            parent_id = parent_match.replace("element-parent-", "")
+            disabled_initially = "element-disabled" in li_classes
+
+            # Check radio questions
+            radios = li.select("input[type='radio']")
+            if radios:
+                q_id = radios[0].get("data-question") or li.get("id", "").replace("question-", "")
+                q_label_el = li.select_one("p, .question-title, label")
+                q_title = q_label_el.get_text(" ", strip=True) if q_label_el else f"Question {q_id}"
+                opts = []
+                for rd in radios:
+                    rid = rd.get("id", "").replace("customRadio", "")
+                    rlbl = li.select_one(f'label[for="{rd.get("id", "")}"]')
+                    opts.append(
+                        {
+                            "radio_id": rid,
+                            "value": rd.get("value", "on"),
+                            "label": rlbl.get_text(" ", strip=True) if rlbl else rid,
+                            "checked_by_default": rd.has_attr("checked"),
+                        }
+                    )
+                rq = {
+                    "question_id": q_id,
+                    "section": sec_title,
+                    "title": q_title,
+                    "parent_id": parent_id,
+                    "options": opts,
+                }
+                radio_questions.append(rq)
+                continue
+
+            # Standard input / select / textarea
+            inp = li.select_one("input[id^='label-'], select[id^='label-'], textarea[id^='label-']")
+            if not inp:
+                continue
+            fid = inp.get("id", "").replace("label-", "")
+            lbl = li.select_one("label")
+            hint_el = li.select_one("small, .form-text, .help-block, p")
+            req = inp.get("data-required", "1") != "0"
+            kind = inp.get("data-kind") or inp.name
+
+            options: list[dict[str, str]] = []
+            if inp.name == "select":
+                for opt in inp.select("option"):
+                    options.append({"value": opt.get("value", ""), "label": opt.get_text(strip=True)})
+
+            field_obj = {
+                "field_id": fid,
+                "section": sec_title,
+                "label": lbl.get_text(" ", strip=True) if lbl else f"Field {fid}",
+                "hint": hint_el.get_text(" ", strip=True) if hint_el else "",
+                "kind": kind,  # input | date | stir | phone | select | textarea
+                "required": req,
+                "parent_id": parent_id,
+                "initially_disabled": disabled_initially,
+                "options": options,
+            }
+            sec_fields.append(field_obj)
+            all_fields.append(field_obj)
+
+        sections.append({"section_id": sec_id, "title": sec_title, "fields": sec_fields})
+
+    return {
+        "ok": True,
+        "doc_id": doc_id,
+        "lang": lang,
+        "title": title,
+        "url": f"{YURXIZMAT_BASE}/{lang}/document/{doc_id}",
+        "available_languages": avail_langs,
+        "csrf_token": csrf_token,
+        "total_fields": len(all_fields),
+        "sections": sections,
+        "fields": all_fields,
+        "radio_questions": radio_questions,
+    }
+
+
+async def inspect_yurxizmat_form(doc_id: int, lang: str = "ru") -> dict[str, Any]:
+    """Fetch a yurxizmat.uz document page and return its complete interactive form schema."""
+    norm_lang = _normalize_lang(lang)
+    url = f"{YURXIZMAT_BASE}/{norm_lang}/document/{doc_id}"
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, headers=_HEADERS) as client:
+        resp = await client.get(url)
+        resp.raise_for_status()
+    parsed = _parse_form_from_html(resp.text, doc_id=doc_id, lang=norm_lang)
+    # Don't leak CSRF token into LLM context
+    parsed.pop("csrf_token", None)
+    return parsed
+
+
+async def generate_yurxizmat_documents(
+    doc_id: int,
+    lang: str,
+    field_values: dict[str, str],
+    radio_choices: Optional[dict[str, str]] = None,
+    formats: tuple[str, ...] = ("docx", "pdf"),
+) -> dict[str, Any]:
+    """Fill a yurxizmat.uz form and download the 100% exact official DOCX and/or PDF from yurxizmat.uz."""
+    norm_lang = _normalize_lang(lang)
+    doc_url = f"{YURXIZMAT_BASE}/{norm_lang}/document/{doc_id}"
+    radio_choices = radio_choices or {}
+
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True, headers=_HEADERS) as client:
+        # 1. GET page to acquire session cookies + CSRF token + exact form structure
+        page_resp = await client.get(doc_url)
+        page_resp.raise_for_status()
+        schema = _parse_form_from_html(page_resp.text, doc_id=doc_id, lang=norm_lang)
+        csrf_token = schema["csrf_token"]
+
+        # Track active radio IDs (default checked or overridden by caller)
+        active_radio_ids: set[str] = {"0"}
+        radio_payload: list[dict[str, str]] = []
+        for rq in schema["radio_questions"]:
+            qid = str(rq["question_id"])
+            chosen_rid = str(radio_choices.get(qid, ""))
+            if not chosen_rid:
+                for opt in rq["options"]:
+                    if opt["checked_by_default"]:
+                        chosen_rid = str(opt["radio_id"])
+                        break
+            if chosen_rid:
+                active_radio_ids.add(chosen_rid)
+            for opt in rq["options"]:
+                rid = str(opt["radio_id"])
+                is_selected = rid == chosen_rid
+                radio_payload.append({"name": f"radio-{rid}", "value": opt["value"] if is_selected else "off"})
+
+        # Validate visible required fields
+        missing_fields: list[dict[str, Any]] = []
+        form_payload: list[dict[str, str]] = []
+        norm_values = {str(k).replace("label-", "").strip(): str(v).strip() for k, v in field_values.items() if v is not None}
+
+        for fld in schema["fields"]:
+            parent_id = str(fld["parent_id"])
+            if parent_id != "0" and parent_id not in active_radio_ids:
+                continue
+            fid = str(fld["field_id"])
+            val = norm_values.get(fid, "")
+            # Auto-convert YYYY-MM-DD to DD.MM.YYYY for date inputs
+            if fld["kind"] == "date" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
+                y, m, d = val.split("-")
+                val = f"{d}.{m}.{y}"
+
+            if fld["required"] and not val:
+                missing_fields.append(
+                    {
+                        "field_id": fid,
+                        "section": fld["section"],
+                        "label": fld["label"],
+                        "hint": fld["hint"],
+                        "kind": fld["kind"],
+                        "options": fld["options"],
+                    }
+                )
+            else:
+                form_payload.append({"name": fid, "value": val})
+
+        if missing_fields:
+            return {
+                "ok": False,
+                "status": "MISSING_REQUIRED_FIELDS",
+                "doc_id": doc_id,
+                "lang": norm_lang,
+                "title": schema["title"],
+                "url": doc_url,
+                "missing_count": len(missing_fields),
+                "missing_fields": missing_fields,
+                "message": "Some required yurxizmat.uz fields are empty. Show these exact fields to the user to fill in.",
+            }
+
+        full_payload = form_payload + radio_payload
+
+        # 2. POST to yurxizmat.uz official /{lang}/download endpoint for each requested format
+        out_dir = get_settings().resolved_generated_dir
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        slug = _safe_slug(schema["title"])
+
+        downloaded: dict[str, str] = {}
+        errors: list[str] = []
+        post_headers = {
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": doc_url,
+            "Origin": YURXIZMAT_BASE,
+        }
+        if csrf_token:
+            post_headers["X-CSRF-Token"] = csrf_token
+
+        for fmt in formats:
+            dl_resp = await client.post(
+                f"{YURXIZMAT_BASE}/{norm_lang}/download",
+                data={
+                    "_csrf-frontend": csrf_token,
+                    "fields": json.dumps(full_payload, ensure_ascii=False),
+                    "id": str(doc_id),
+                    "format": fmt,
+                    "language": norm_lang,
+                },
+                headers=post_headers,
+            )
+            if dl_resp.status_code != 200:
+                errors.append(f"{fmt}: HTTP {dl_resp.status_code}")
+                continue
+            try:
+                dl_json = dl_resp.json()
+            except Exception:
+                errors.append(f"{fmt}: invalid JSON response")
+                continue
+
+            file_rel = dl_json.get("file")
+            if not file_rel:
+                errors.append(f"{fmt}: no file URL returned ({dl_json})")
+                continue
+
+            file_url = urljoin(YURXIZMAT_BASE, file_rel)
+            file_resp = await client.get(file_url, headers={"Referer": doc_url})
+            file_resp.raise_for_status()
+
+            out_path = out_dir / f"yurxizmat_{norm_lang}_{doc_id}_{slug}_{stamp}.{fmt}"
+            out_path.write_bytes(file_resp.content)
+            downloaded[f"{fmt}_path"] = str(out_path)
+
+    if not downloaded:
+        return {
+            "ok": False,
+            "doc_id": doc_id,
+            "lang": norm_lang,
+            "title": schema["title"],
+            "error": "; ".join(errors) or "Download failed",
+        }
+
+    return {
+        "ok": True,
+        "source": "yurxizmat.uz (Official Ministry of Justice of Uzbekistan)",
+        "doc_id": doc_id,
+        "lang": norm_lang,
+        "title": schema["title"],
+        "url": doc_url,
+        "docx_path": downloaded.get("docx_path"),
+        "pdf_path": downloaded.get("pdf_path"),
+        "warnings": errors if errors else None,
+    }
