@@ -1,26 +1,51 @@
-# Celion Finance & Legal AI Agent (Telegram)
+# Celion Finance, Legal & Yurxizmat.uz AI Agent + MCP Server
 
-Unified Uzbekistan Finance, Tax, Legal, Didox & Project CFO AI Agent built for **Celion (`celion.io`)** on Telegram (`@finance_agent_celion_bot`).
+Unified Uzbekistan Finance, Tax, Legal, Didox, Project CFO & live **Yurxizmat.uz** official contract system built for **Celion (`celion.io`)** — runnable as BOTH a **Telegram Bot** (`@finance_agent_celion_bot`) AND a **standard MCP Server** (ready to plug straight into `https://erp.celion.io`, Claude Desktop, Cursor, or any MCP agent).
 
 ## Features
-- **Deterministic Uzbekistan Tax & Payroll Engine** (`app/tools/finance_calc.py`):
-  - NDS 12% VAT vs. IT Park Exempt vs. 4% Turnover vs. 0% Export contracts (with *сумма прописью* in RU/EN/UZ)
-  - Payroll & salary taxes: IT Park Resident (**7.5% PIT / 0% Social**) vs. Standard LLC (**12% PIT / 12% Social**) + 0.1% INPS
-  - IT Park 2026 **PP-388** tiered monthly Directorate contribution calculator (20% export threshold)
-  - Live & historical Central Bank of Uzbekistan exchange rates (`cbu.uz`)
-- **Contract & HR Document Generator** (`app/tools/doc_builder.py` + `templates/`):
-  - 8 starter `docxtpl` templates rendered to both **`.docx`** and **`.pdf`** (via LibreOffice):
-    - `dev_nds_ru`, `dev_itpark_ru`, `export_it_en_ru`, `nda_ru`, `act_avr_ru`, `employment_ru`, `firing_mutual_ru`, `office_rental_ru`
-  - Auto-creates mandatory portal compliance deadlines (`my.mehnat.uz` 5d/3d, `ijara.soliq.uz`, `contract.customs.uz` 180d)
-- **Uzbekistan Law Knowledge Base** (`app/tools/lex_kb.py`): Grounded in Tax Code, Labor Code 2023, Civil Code, IT Park UP-157/PP-388, EIISVO, Didox, E-Ijara with `lex.uz` citations
-- **Didox Partner API Connector** (`app/tools/didox_client.py`): INN/VAT lookup + human-in-the-loop `[✅ Push Draft to Didox]` (never stores E-IMZO private keys!)
-- **Project CFO & Daily 09:30 AM Tashkent Pulse** (`app/jobs/daily_pulse.py`): Tracks contract value, collected cash, monthly/total expenses, margin alerts, and approval-gated client payment reminders.
+- **Live Yurxizmat.uz Official Contract Engine** (`app/tools/yurxizmat_engine.py`):
+  - Live search across Russian (`ru`), Uzbek Latin (`uz`), and Uzbek Cyrillic (`oz`)
+  - Parses exact official sections, required fields, date/INN/phone types, dropdown options, and conditional radio branches
+  - Auto-fills known data and returns ONLY missing fields to show the user
+  - Submits directly to `yurxizmat.uz/{lang}/download` for **100% genuine official `.docx` and `.pdf`** files
+- **10 Celion IT/AI/Export/HR Templates** (`templates/`): EN/RU/UZ NDAs, 12% NDS Dev, IT Park Exempt Dev, Bilingual Export IT (E-Kontrakt / EIISVO), Act (АВР), Labor Code 2023 Employment (auto-converts USD→UZS via `cbu.uz`), Termination Art. 157, Office Lease (E-Ijara)
+- **Deterministic Uzbekistan Tax, Payroll & FX Engine** (`app/tools/finance_calc.py`, `app/tools/cbu_fx.py`):
+  - Exact `Decimal` VAT/NDS 12%, IT Park 7.5% vs Standard 12% PIT + 0.1% INPS + Social Tax, 2026 PP-388 IT Park fee (20% export threshold), live `cbu.uz` rates
+- **Didox Partner API & Project CFO** (`app/tools/didox_client.py`, `app/jobs/daily_pulse.py`):
+  - STIR/INN lookup, draft-only Didox push (zero E-IMZO keys), daily 09:30 AM Tashkent Project P&L Pulse, approval-gated client payment reminders
 
-## Quick Start
+## Run as Telegram Bot
 ```bash
 cd /home/graff/Projects/celion-finance-agent
 .venv/bin/python -m app.main
 ```
 
-## Replacing Templates with Your Lawyer-Approved `.docx` Files
-Drop your approved `.docx` files into `templates/client/`, `templates/hr/`, or `templates/ops/` keeping the Jinja2 `{{ variable }}` placeholders.
+## Run as MCP Server (17 Tools)
+
+### 1. Remote Streamable HTTP (for `https://erp.celion.io` → Admin → People → MCP Servers)
+```bash
+cd /home/graff/Projects/celion-finance-agent
+.venv/bin/python -m app.mcp_server --transport streamable-http --host 0.0.0.0 --port 8765
+# MCP endpoint:  http://<host>:8765/mcp
+# Health check:  http://<host>:8765/health
+# File download: http://<host>:8765/files/<filename>
+```
+
+### 2. Legacy SSE Transport
+```bash
+.venv/bin/python -m app.mcp_server --transport sse --host 0.0.0.0 --port 8765
+# SSE endpoint:  http://<host>:8765/sse
+```
+
+### 3. Local `stdio` Transport (Claude Desktop / Cursor / Antigravity)
+```json
+{
+  "mcpServers": {
+    "celion-finance-legal": {
+      "command": "/home/graff/Projects/celion-finance-agent/.venv/bin/python",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "/home/graff/Projects/celion-finance-agent"
+    }
+  }
+}
+```

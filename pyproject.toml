@@ -18,7 +18,12 @@ dependencies = [
     "python-dotenv>=1.0.1",
     "pypdf>=5.1.0",
     "beautifulsoup4>=4.12.0",
+    "mcp>=2.0.0",
 ]
+
+[project.scripts]
+celion-finance-bot = "app.main:main"
+celion-finance-mcp = "app.mcp_server:main"
 
 [build-system]
 requires = ["hatchling"]
