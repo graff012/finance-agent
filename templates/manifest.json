@@ -1,0 +1,70 @@
+{
+  "version": "1.0.0",
+  "note": "Replace any starter template with your Tashkent lawyer-approved .docx keeping the {{ variable }} placeholders.",
+  "templates": [
+    {
+      "id": "dev_nds_ru",
+      "path": "client/dev_nds_ru.docx",
+      "category": "client",
+      "lang": "ru",
+      "tax_mode": "NDS_12",
+      "title": "Software Development Contract (Local, 12% NDS / VAT)"
+    },
+    {
+      "id": "dev_itpark_ru",
+      "path": "client/dev_itpark_ru.docx",
+      "category": "client",
+      "lang": "ru",
+      "tax_mode": "IT_PARK_EXEMPT",
+      "title": "Software Development Contract (Local, IT Park Exempt / Non-NDS)"
+    },
+    {
+      "id": "export_it_en_ru",
+      "path": "client/export_it_en_ru.docx",
+      "category": "client",
+      "lang": "en_ru",
+      "tax_mode": "EXPORT_0",
+      "title": "Foreign Export IT Services Contract (USD/EUR, E-Kontrakt / EIISVO)"
+    },
+    {
+      "id": "nda_ru",
+      "path": "client/nda_ru.docx",
+      "category": "client",
+      "lang": "ru",
+      "tax_mode": "NONE",
+      "title": "Mutual NDA (Uzbekistan Civil Code)"
+    },
+    {
+      "id": "act_avr_ru",
+      "path": "client/act_avr_ru.docx",
+      "category": "client",
+      "lang": "ru",
+      "tax_mode": "ANY",
+      "title": "Act of Completed Works (АВР)"
+    },
+    {
+      "id": "employment_ru",
+      "path": "hr/employment_ru.docx",
+      "category": "hr",
+      "lang": "ru",
+      "tax_mode": "NONE",
+      "title": "Employment Contract (Labor Code 2023 Art. 104 + Remote + IP)"
+    },
+    {
+      "id": "firing_mutual_ru",
+      "path": "hr/firing_mutual_ru.docx",
+      "category": "hr",
+      "lang": "ru",
+      "tax_mode": "NONE",
+      "title": "Termination by Mutual Agreement (Labor Code Art. 157)"
+    },
+    {
+      "id": "office_rental_ru",
+      "path": "ops/office_rental_ru.docx",
+      "category": "ops",
+      "lang": "ru",
+      "tax_mode": "ANY",
+      "title": "Office Rental Contract (with E-Ijara registration clause)"
+    }
+  ]
+}

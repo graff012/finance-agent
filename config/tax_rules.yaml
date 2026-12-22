@@ -1,0 +1,43 @@
+# Uzbekistan Tax & Compliance Rules (2026)
+# All calculations use deterministic Python Decimal math — never LLM estimates.
+country: UZ
+currency: UZS
+effective_year: 2026
+
+rates:
+  vat_standard: "0.12"            # QQS / НДС 12%
+  vat_export: "0.00"              # Export of IT services 0%
+  cit_standard: "0.15"            # Corporate Income Tax 15%
+  turnover_standard: "0.04"       # Simplified turnover tax 4%
+  pit_standard: "0.12"            # JSHShDS / НДФЛ 12%
+  pit_it_park: "0.075"            # IT Park Resident reduced PIT 7.5%
+  inps_share: "0.001"             # 0.1% pension savings allocated from PIT
+  social_tax_standard: "0.12"     # Social tax 12%
+  social_tax_it_park: "0.00"      # IT Park Resident social tax 0%
+
+it_park:
+  # Presidential Resolution PP-388 (effective April 1, 2026)
+  export_threshold_pct_2026_q1: "10"
+  export_threshold_pct_2026_q2_plus: "20"
+  contribution_rate_compliant: "0.01"     # 1% if export >= threshold
+  contribution_rate_below_low_rev: "0.02" # 2% if export < threshold (revenue <= 5B UZS)
+  contribution_rate_below_high_rev: "0.03" # 3% if export < threshold (higher revenue tiers)
+  revenue_tier_uzs: "5000000000"          # 5 billion UZS
+  exemptions_until: "2028-01-01"
+  export_50pct_extension_until: "2040-01-01"
+
+deadlines:
+  monthly_payroll_tax_day: 15     # PIT + Social tax + Turnover tax (my.soliq.uz)
+  monthly_vat_day: 20             # VAT return & payment (my.soliq.uz)
+  monthly_it_park_fee_day: 20     # IT Park monthly Directorate contribution
+  quarterly_cit_day: 20           # Apr 20, Jul 20, Oct 20, Jan 20
+  annual_cit_date: "03-01"        # March 1
+  mehnat_hire_working_days: 5     # Register hiring on my.mehnat.uz within 5 working days
+  mehnat_fire_working_days: 3     # Register termination on my.mehnat.uz within 3 working days
+  econtract_repatriation_days: 180 # Currency control repatriation window on contract.customs.uz
+  econtract_act_monthly_day: 20   # Enter export act/invoice by 20th of following month
+
+mxik_defaults:
+  software_dev: "10301001001000000"   # Software development services (verify in tasnif.soliq.uz)
+  it_consulting: "10301002001000000"  # IT & ERP consulting services (verify in tasnif.soliq.uz)
+  ai_automation: "10301001002000000"  # AI / software automation (verify in tasnif.soliq.uz)
