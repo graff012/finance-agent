@@ -12,8 +12,8 @@ Use this skill whenever a user asks to prepare a standard Uzbekistan legal docum
 ### 1. Confirm Document Language First
 `yurxizmat.uz` supports three official document languages:
 - `ru` — Русский (Russian)
-- `uz` — O‘zbekcha (Uzbek Latin)
-- `oz` — Ўзбекча (Uzbek Cyrillic)
+- `oz` — O‘zbekcha (Uzbek Latin)
+- `uz` — Ўзбекча (Uzbek Cyrillic)
 
 If the user has not specified the language, ask them which language they want (or confirm using the language of their message).
 

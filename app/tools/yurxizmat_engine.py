@@ -27,11 +27,14 @@ def _safe_slug(text: str) -> str:
 
 
 def _normalize_lang(lang: str) -> YurxizmatLang:
+    """Normalize language code to yurxizmat.uz URL prefixes.
+    Note: on yurxizmat.uz, 'oz' = Uzbek Latin (O'zb), 'uz' = Uzbek Cyrillic (Ўзб), 'ru' = Russian.
+    """
     l = (lang or "ru").lower().strip()
-    if l in ("uz", "uz-latn", "uzbek", "latin"):
-        return "uz"
-    if l in ("oz", "uz-cyrl", "cyrillic", "кирилл", "ўзб"):
+    if l in ("oz", "uz-latn", "uzbek", "latin", "o'zb"):
         return "oz"
+    if l in ("uz", "uz-cyrl", "cyrillic", "кирилл", "ўзб"):
+        return "uz"
     return "ru"
 
 
@@ -83,10 +86,10 @@ async def search_yurxizmat(query: str, lang: str = "ru", limit: int = 10) -> dic
 def _parse_form_from_html(html: str, doc_id: int, lang: YurxizmatLang) -> dict[str, Any]:
     soup = BeautifulSoup(html, "html.parser")
 
-    # Document title
-    h1 = soup.select_one("h1")
-    raw_title = h1.get_text(" ", strip=True) if h1 else f"Document {doc_id}"
-    title = re.split(r"Категория документа|Hujjat toifasi|Ҳужжат тоифаси", raw_title)[0].strip()
+    # Document title (<title> is most reliable on yurxizmat.uz)
+    title_el = soup.title or soup.select_one("h1") or soup.select_one("h2")
+    raw_title = title_el.get_text(" ", strip=True) if title_el else f"Document {doc_id}"
+    title = re.split(r"Категория документа|Hujjat tavsifi|Hujjat toifasi|Ҳужжат тавсифи|Ҳужжат тоифаси", raw_title)[0].strip()
 
     # Available languages on this document
     avail_langs: list[str] = [lang]
