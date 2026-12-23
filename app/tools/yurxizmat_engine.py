@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -9,6 +11,7 @@ from urllib.parse import urljoin
 
 import httpx
 from bs4 import BeautifulSoup
+from docx import Document as DocxDocument
 
 from app.config import get_settings
 
@@ -456,7 +459,8 @@ async def generate_yurxizmat_documents(
                 "message": "Some required yurxizmat.uz fields are empty. Show these exact fields to the user to fill in.",
             }
 
-        full_payload = form_payload + radio_payload
+        # Send radio buttons BEFORE child fields (matching yurxizmat.uz browser DOM order)
+        full_payload = radio_payload + form_payload
 
         # 2. POST to yurxizmat.uz official /{lang}/download endpoint for each requested format
         out_dir = get_settings().resolved_generated_dir
@@ -507,6 +511,65 @@ async def generate_yurxizmat_documents(
             out_path = out_dir / f"yurxizmat_{norm_lang}_{doc_id}_{slug}_{stamp}.{fmt}"
             out_path.write_bytes(file_resp.content)
             downloaded[f"{fmt}_path"] = str(out_path)
+
+    # 3. Post-download safeguard: yurxizmat.uz backend occasionally leaves nested conditional
+    # fields (e.g. `structure-16 structure-18` on doc #176) unreplaced with their raw label text.
+    # Patch any leftover filled-field labels in-place inside the genuine yurxizmat .docx
+    # (preserving 100% of yurxizmat's layout & styles) and refresh the .pdf if patched.
+    if downloaded.get("docx_path"):
+        replacements: list[tuple[str, str]] = []
+        for fld in schema["fields"]:
+            fid = str(fld["field_id"])
+            val = norm_values.get(fid, "")
+            lbl = (fld.get("label") or "").strip()
+            if val and lbl and len(lbl) >= 6 and lbl != val:
+                replacements.append((lbl, val))
+
+        if replacements:
+            docx_file = Path(downloaded["docx_path"])
+            doc_obj = DocxDocument(str(docx_file))
+            patched = False
+
+            def _patch_paragraphs(paragraphs) -> None:
+                nonlocal patched
+                for p in paragraphs:
+                    for run in p.runs:
+                        for lbl, val in replacements:
+                            if lbl in run.text:
+                                run.text = run.text.replace(lbl, val)
+                                patched = True
+                    # Fallback if label spans multiple runs
+                    full_t = p.text
+                    for lbl, val in replacements:
+                        if lbl in full_t:
+                            p.text = full_t.replace(lbl, val)
+                            full_t = p.text
+                            patched = True
+
+            _patch_paragraphs(doc_obj.paragraphs)
+            for tbl in doc_obj.tables:
+                for row in tbl.rows:
+                    for cell in row.cells:
+                        _patch_paragraphs(cell.paragraphs)
+
+            if patched:
+                doc_obj.save(str(docx_file))
+                if "pdf" in formats and shutil.which("soffice"):
+                    proc = await asyncio.create_subprocess_exec(
+                        "soffice",
+                        "--headless",
+                        "--convert-to",
+                        "pdf",
+                        "--outdir",
+                        str(docx_file.parent),
+                        str(docx_file),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    await proc.communicate()
+                    refreshed_pdf = docx_file.with_suffix(".pdf")
+                    if refreshed_pdf.exists():
+                        downloaded["pdf_path"] = str(refreshed_pdf)
 
     if not downloaded:
         return {
