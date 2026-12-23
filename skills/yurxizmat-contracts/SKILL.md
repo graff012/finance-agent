@@ -36,7 +36,10 @@ Call `yurxizmat_get_form(doc_id, lang)`.
   - Show the user a clean, grouped, numbered checklist containing:
     - The exact `yurxizmat.uz` field label (and hint/options if any)
     - What you already auto-filled (briefly, so they can spot any mistake)
-  - If running inside **Celion ERP (`erp.celion.io`)**, create/open a dynamic form record with the missing fields so the user can fill them right in the ERP UI.
+  - If running inside **Celion ERP (`erp.celion.io`)** with an Inbox Form tool:
+    - Call `yurxizmat_get_formjs_schema(doc_id, lang, prefilled_values)` to get a ready-to-render `@bpmn-io/form-js` schema (`schemaVersion: 16`) with Celion's fields pre-filled.
+    - Spawn a **`Kiruvchilar` (`/inbox/$id`)** task with that `formjs_schema` assigned to the user, and send them the link `/inbox/<id>` in chat.
+    - When the user clicks **Done**, pass the submitted `e.data` directly to `yurxizmat_generate_document(doc_id, field_values=data, lang=lang)` (`f_<id>` and `q_<qid>` keys are handled automatically!).
 
 ### 5. Generate Official DOCX & PDF Directly From `yurxizmat.uz`
 Once all required fields are provided, call:

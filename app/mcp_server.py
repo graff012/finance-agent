@@ -40,6 +40,7 @@ from app.tools.finance_calc import (
 from app.tools.lex_kb import search_uz_law
 from app.tools.tax_calendar import compute_document_compliance_deadline, get_upcoming_uz_tax_deadlines
 from app.tools.yurxizmat_engine import (
+    build_yurxizmat_formjs_schema,
     generate_yurxizmat_documents,
     inspect_yurxizmat_form,
     search_yurxizmat,
@@ -127,6 +128,26 @@ async def yurxizmat_get_form(
 ) -> dict[str, Any]:
     """Fetch the complete live form schema (sections, field IDs, labels, hints, types, required flags, dropdown options, radio questions) for a yurxizmat.uz document."""
     return await inspect_yurxizmat_form(doc_id=doc_id, lang=lang)
+
+
+@mcp.tool()
+async def yurxizmat_get_formjs_schema(
+    doc_id: int,
+    lang: Literal["ru", "uz", "oz"] = "ru",
+    prefilled_values: Optional[dict[str, str]] = None,
+    only_missing: bool = False,
+) -> dict[str, Any]:
+    """Generate a ready-to-render @bpmn-io/form-js JSON schema (schemaVersion 16) for erp.celion.io's Kiruvchilar (/inbox/$id) FormView.
+
+    Pre-fills known fields (e.g. Celion company details/dates) and uses keys ('f_<id>', 'q_<qid>')
+    that can be passed straight into yurxizmat_generate_document once the user submits the form.
+    """
+    return await build_yurxizmat_formjs_schema(
+        doc_id=doc_id,
+        lang=lang,
+        prefilled_values=prefilled_values,
+        only_missing=only_missing,
+    )
 
 
 @mcp.tool()

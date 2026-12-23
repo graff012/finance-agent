@@ -13,6 +13,7 @@ async def test_mcp_lists_all_tools():
     expected = {
         "yurxizmat_search_contracts",
         "yurxizmat_get_form",
+        "yurxizmat_get_formjs_schema",
         "yurxizmat_generate_document",
         "list_celion_templates",
         "generate_celion_contract",
@@ -39,8 +40,16 @@ async def test_mcp_tool_execution_end_to_end():
     raw_text = res[0].text if isinstance(res, list) else str(res)
     assert "18500000.00" in raw_text
 
-    # 2. Live yurxizmat.uz form schema via MCP
+    # 2. Live yurxizmat.uz form schema + Form.js schema via MCP
     form_res = await mcp.call_tool("yurxizmat_get_form", {"doc_id": 2474, "lang": "ru"})
     form_text = form_res[0].text if isinstance(form_res, list) else str(form_res)
     assert "2474" in form_text
     assert "total_fields" in form_text
+
+    fjs_res = await mcp.call_tool(
+        "yurxizmat_get_formjs_schema",
+        {"doc_id": 120, "lang": "oz", "prefilled_values": {"3": "Тошкент"}},
+    )
+    fjs_text = fjs_res[0].text if isinstance(fjs_res, list) else str(fjs_res)
+    assert '"schemaVersion": 16' in fjs_text or '"schemaVersion":16' in fjs_text
+    assert "f_2" in fjs_text

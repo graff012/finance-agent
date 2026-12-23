@@ -217,6 +217,149 @@ async def inspect_yurxizmat_form(doc_id: int, lang: str = "ru") -> dict[str, Any
     return parsed
 
 
+async def build_yurxizmat_formjs_schema(
+    doc_id: int,
+    lang: str = "ru",
+    prefilled_values: Optional[dict[str, str]] = None,
+    only_missing: bool = False,
+) -> dict[str, Any]:
+    """Convert any live yurxizmat.uz form into a valid @bpmn-io/form-js JSON schema
+    ready for erp.celion.io's Kiruvchilar (/inbox/$id -> FormView.importSchema).
+
+    Keys follow 'f_{field_id}' for inputs and 'q_{question_id}' for radio questions,
+    which generate_yurxizmat_documents() accepts directly without extra mapping.
+    """
+    form = await inspect_yurxizmat_form(doc_id=doc_id, lang=lang)
+    prefill = {
+        str(k).replace("f_", "").replace("label-", "").strip(): str(v).strip()
+        for k, v in (prefilled_values or {}).items()
+        if v is not None and str(v).strip() != ""
+    }
+
+    components: list[dict[str, Any]] = [
+        {
+            "id": "hdr_title",
+            "type": "text",
+            "text": f"## {form['title']}\nSource: {form['url']} (`{form['lang']}`)",
+        }
+    ]
+
+    # Map section title -> radio questions in that section
+    radios_by_sec: dict[str, list[dict[str, Any]]] = {}
+    for rq in form.get("radio_questions", []):
+        radios_by_sec.setdefault(rq["section"], []).append(rq)
+
+    # Map radio_id -> parent question_id for Form.js conditional visibility expressions
+    radio_to_q: dict[str, str] = {}
+    for rq in form.get("radio_questions", []):
+        qid = str(rq["question_id"])
+        for opt in rq["options"]:
+            radio_to_q[str(opt["radio_id"])] = qid
+
+    for sec in form.get("sections", []):
+        sec_components: list[dict[str, Any]] = []
+
+        # Radio questions in this section
+        for rq in radios_by_sec.get(sec["title"], []):
+            qid = str(rq["question_id"])
+            default_rid = next(
+                (str(o["radio_id"]) for o in rq["options"] if o.get("checked_by_default")),
+                str(rq["options"][0]["radio_id"]) if rq["options"] else "",
+            )
+            comp: dict[str, Any] = {
+                "id": f"comp_q_{qid}",
+                "type": "radio",
+                "key": f"q_{qid}",
+                "label": rq["title"],
+                "values": [{"label": o["label"], "value": str(o["radio_id"])} for o in rq["options"]],
+                "defaultValue": default_rid,
+                "validate": {"required": True},
+            }
+            sec_components.append(comp)
+
+        # Input / date / select fields in this section
+        for fld in sec.get("fields", []):
+            fid = str(fld["field_id"])
+            pre_val = prefill.get(fid, "")
+            if only_missing and pre_val:
+                continue
+
+            desc_parts = [p for p in (fld.get("hint", ""), fld.get("surrounding_text", "")) if p]
+            desc = " | ".join(desc_parts)
+            parent_id = str(fld.get("parent_id", "0"))
+            conditional = None
+            if parent_id != "0" and parent_id in radio_to_q:
+                parent_q = radio_to_q[parent_id]
+                conditional = {"hide": f'=q_{parent_q} != "{parent_id}"'}
+
+            if fld["kind"] == "select" and fld.get("options"):
+                comp = {
+                    "id": f"comp_f_{fid}",
+                    "type": "select",
+                    "key": f"f_{fid}",
+                    "label": fld["label"],
+                    "values": [{"label": o["label"], "value": o["label"]} for o in fld["options"] if o["label"]],
+                    "validate": {"required": bool(fld["required"])},
+                }
+            elif fld["kind"] == "date":
+                comp = {
+                    "id": f"comp_f_{fid}",
+                    "type": "datetime",
+                    "subtype": "date",
+                    "key": f"f_{fid}",
+                    "dateLabel": fld["label"],
+                    "validate": {"required": bool(fld["required"])},
+                }
+            else:
+                comp = {
+                    "id": f"comp_f_{fid}",
+                    "type": "textfield",
+                    "key": f"f_{fid}",
+                    "label": fld["label"],
+                    "validate": {"required": bool(fld["required"])},
+                }
+
+            if desc:
+                comp["description"] = desc
+            if pre_val:
+                comp["defaultValue"] = pre_val
+            if conditional:
+                comp["conditional"] = conditional
+            sec_components.append(comp)
+
+        if sec_components:
+            components.append(
+                {
+                    "id": f"hdr_sec_{sec['section_id']}",
+                    "type": "text",
+                    "text": f"### {sec['title']}",
+                }
+            )
+            components.extend(sec_components)
+
+    formjs_schema = {
+        "type": "default",
+        "id": f"yurxizmat_{form['lang']}_{doc_id}",
+        "schemaVersion": 16,
+        "exporter": {"name": "celion-finance-mcp", "version": "1.0.0"},
+        "components": components,
+    }
+
+    return {
+        "ok": True,
+        "doc_id": doc_id,
+        "lang": form["lang"],
+        "title": form["title"],
+        "url": form["url"],
+        "prefilled_count": len(prefill),
+        "formjs_schema": formjs_schema,
+        "submit_note": (
+            "Pass formjs_schema to erp.celion.io Inbox FormView.importSchema(schema). "
+            "When the user submits the form, pass the resulting form data directly to yurxizmat_generate_document(doc_id, field_values=data, lang=lang)."
+        ),
+    }
+
+
 async def generate_yurxizmat_documents(
     doc_id: int,
     lang: str,
@@ -236,12 +379,26 @@ async def generate_yurxizmat_documents(
         schema = _parse_form_from_html(page_resp.text, doc_id=doc_id, lang=norm_lang)
         csrf_token = schema["csrf_token"]
 
+        # Normalize keys so BOTH raw IDs ('2') AND Form.js keys ('f_2', 'q_5') work seamlessly!
+        effective_radios = dict(radio_choices)
+        norm_values: dict[str, str] = {}
+        for k, v in field_values.items():
+            if v is None:
+                continue
+            ks = str(k).strip()
+            vs = str(v).strip()
+            if ks.startswith("q_"):
+                effective_radios[ks[2:]] = vs
+            else:
+                clean_k = ks.removeprefix("f_").removeprefix("label-")
+                norm_values[clean_k] = vs
+
         # Track active radio IDs (default checked or overridden by caller)
         active_radio_ids: set[str] = {"0"}
         radio_payload: list[dict[str, str]] = []
         for rq in schema["radio_questions"]:
             qid = str(rq["question_id"])
-            chosen_rid = str(radio_choices.get(qid, ""))
+            chosen_rid = str(effective_radios.get(qid, ""))
             if not chosen_rid:
                 for opt in rq["options"]:
                     if opt["checked_by_default"]:
@@ -257,7 +414,6 @@ async def generate_yurxizmat_documents(
         # Validate visible required fields
         missing_fields: list[dict[str, Any]] = []
         form_payload: list[dict[str, str]] = []
-        norm_values = {str(k).replace("label-", "").strip(): str(v).strip() for k, v in field_values.items() if v is not None}
 
         for fld in schema["fields"]:
             parent_id = str(fld["parent_id"])
